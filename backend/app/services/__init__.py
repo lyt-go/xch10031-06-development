@@ -20,6 +20,14 @@ from app.services.propaganda_camp import PropagandaCampService
 from app.services.violate_record import ViolateRecordService
 from app.services.volunteer_team import VolunteerTeamService
 from app.services.fund_expend import FundExpendService
+from app.services.settlement import (
+    FinanceReceiptService,
+    FinanceVoucherService,
+    SettlementReviewService,
+    RECEIPT_MODULE as RECEIPT_KEY,
+    SETTLEMENT_MODULE as SETTLEMENT_KEY,
+    VOUCHER_MODULE as VOUCHER_KEY,
+)
 
 SERVICES: dict[str, BaseModuleService] = {
     "watchtower_reg": WatchtowerRegService(),
@@ -40,6 +48,9 @@ SERVICES: dict[str, BaseModuleService] = {
     "violate_record": ViolateRecordService(),
     "volunteer_team": VolunteerTeamService(),
     "fund_expend": FundExpendService(),
+    SETTLEMENT_KEY: SettlementReviewService(),
+    VOUCHER_KEY: FinanceVoucherService(),
+    RECEIPT_KEY: FinanceReceiptService(),
 }
 
 

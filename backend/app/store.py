@@ -30,18 +30,42 @@ class Store:
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)
 
+    def _start(self, db, modules):
+        """Start a transaction and pin every module's snapshot in memory."""
+        db.execute("BEGIN IMMEDIATE")
+        records = {module: self.read(db, module) for module in modules}
+        return self.active.set((db, records))
+
+    def _commit(self, db, records):
+        db.executemany(
+            "INSERT INTO modules(name, records) VALUES(?,?) "
+            "ON CONFLICT(name) DO UPDATE SET records=excluded.records",
+            [
+                (module, json.dumps(rows, ensure_ascii=False))
+                for module, rows in records.items()
+            ],
+        )
+
     @contextmanager
     def edit(self, module):
+        with self.edit_set([module]):
+            yield
+
+    @contextmanager
+    def edit_set(self, modules):
+        """Multi-module transaction: check-and-write across modules stays atomic.
+
+        Every module in ``modules`` is loaded once and written back together, so
+        a quota check against one ledger and a receipt written under another
+        module either both land or both roll back.
+        """
+        wanted = {module for module in modules}
         with closing(self.connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
-            token = self.active.set((db, module, records))
+            token = self._start(db, wanted)
             try:
+                records = self.active.get()[1]
                 yield
-                db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
-                )
+                self._commit(db, records)
             finally:
                 self.active.reset(token)
 
@@ -58,8 +82,11 @@ class Store:
     def rows(self, module):
         active = self.active.get()
         if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
+            db, records = active
+            if module in records:
+                return records[module]
+            # Not pinned: read it under the active transaction so it cannot drift.
+            return self.read(db, module)
         with closing(self.connect()) as db:
             return self.read(db, module)
 
